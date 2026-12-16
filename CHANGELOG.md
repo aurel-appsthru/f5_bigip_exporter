@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The iControl REST client now always closes response bodies. Connections of
   requests answered with a status other than 200 stayed open until the end of
   the scrape.
+- `probe_success` is now `0` when the stats of a virtual server or the members
+  of a pool could not be read. Their metrics were missing while `probe_success`
+  stayed at `1`, and virtual server errors were not logged. Metrics of the
+  other objects are still returned.
+- Members of pools stored in a folder (`/Common/app.app/pool`) are now read.
+  They were requested with a wrong path.
 
 ## [1.0.0]
 

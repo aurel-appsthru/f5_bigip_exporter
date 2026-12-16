@@ -4,6 +4,7 @@ import (
 	"log"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Haameed/f5_bigip_exporter/pkg/http"
@@ -391,16 +392,25 @@ func GetVirtualServersProbe(c http.BigIPHTTP, target string) ([]prometheus.Metri
 
 	var m []prometheus.Metric
 	var wg sync.WaitGroup
+	var failed atomic.Bool
 	results := make(chan vsInfo, len(virtualServerResponse.Items))
 
 	for _, vs := range virtualServerResponse.Items {
 		wg.Add(1)
 		go func(vs VirtaulServer) {
 			defer wg.Done()
-			url, _ := url.Parse(vs.SelfLink)
-			path := url.Path
+			link, err := url.Parse(vs.SelfLink)
+			if err != nil {
+				log.Printf("Error parsing link of virtual server %s: %v", vs.FullPath, err)
+				failed.Store(true)
+				return
+			}
 			var virtualServerStats VirtualServerStats
-			c.Get(path+"/stats", &virtualServerStats)
+			if err := c.Get(link.Path+"/stats", &virtualServerStats); err != nil {
+				log.Printf("Error getting stats for virtual server %s: %v", vs.FullPath, err)
+				failed.Store(true)
+				return
+			}
 			results <- vsInfo{
 				vs:      vs,
 				vsStats: virtualServerStats,
@@ -465,5 +475,5 @@ func GetVirtualServersProbe(c http.BigIPHTTP, target string) ([]prometheus.Metri
 			m = append(m, prometheus.MustNewConstMetric(totRequests, prometheus.CounterValue, float64(statEntry.NestedStats.Entries.TotRequests.Value), target, item.vs.Name, item.vs.Partition))
 		}
 	}
-	return m, true
+	return m, !failed.Load()
 }
