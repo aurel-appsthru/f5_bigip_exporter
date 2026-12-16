@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `-max-concurrent-requests` flag: maximum number of simultaneous iControl REST
+  requests per target, shared by all scrapes of that target (`0` = no limit).
+
+### Changed
+- Requests to a BIG-IP are now limited to 4 at a time by default. Previously
+  every collector, virtual server and pool was queried at once. Scrapes of
+  devices with many virtual servers or pools can take longer; use
+  `-max-concurrent-requests` to raise the limit, or `0` for the old behavior.
+
 ## [1.0.0]
 
 ### Changed — ⚠️ BREAKING: Prometheus metric-naming compliance pass
