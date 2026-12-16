@@ -40,7 +40,7 @@ It follows the standard [multi-target exporter pattern](https://prometheus.io/do
 ## Features
 
 - 🔌 **Multi-target & agentless** — monitor multiple BIG-IP devices from one exporter (blackbox-style `/probe`).
-- ⚡ **Concurrent scraping** — each subsystem (and even pool members / virtual servers) is collected in parallel via goroutines.
+- ⚡ **Concurrent scraping** — each subsystem (and even pool members / virtual servers) is collected in parallel via goroutines, with a [per-device limit](#limiting-concurrent-requests) on simultaneous requests.
 - 🔑 **Token-based authentication** — uses the BIG-IP `tmos` login provider; credentials never appear in URLs.
 - 📊 **Rich metric coverage**:
   - **Virtual Servers** — connections, traffic, syncookies, availability/enabled state, usage ratios.
@@ -105,7 +105,8 @@ On each `/probe` request:
    exists (or it has expired), it authenticates against
    `/mgmt/shared/authn/login` to obtain a fresh `X-F5-Auth-Token`. Concurrent
    requests for the same target trigger only a single login.
-3. All collectors (Virtual Servers, Pools, Compute, Disk, Certificates, Sync/HA, Traffic) run **concurrently**.
+3. All collectors (Virtual Servers, Pools, Compute, Disk, Certificates, Sync/HA, Traffic) run **concurrently**, within the
+   `-max-concurrent-requests` limit.
 4. Metrics are merged and returned in the Prometheus exposition format.
 
 ---
@@ -488,6 +489,7 @@ https://192.168.100.11:
 | `-scrape-timeout`| `30`                 | Maximum seconds allowed for a single scrape |
 | `-https-timeout` | `10`                 | TLS handshake timeout in seconds |
 | `-insecure`      | `false`              | Skip TLS certificate verification (useful for self-signed BIG-IP certs) |
+| `-max-concurrent-requests` | `4`        | Maximum simultaneous iControl REST requests per target (`0` = no limit). See [Limiting Concurrent Requests](#limiting-concurrent-requests) |
 
 ---
 
@@ -567,6 +569,29 @@ This means:
   performed; the others wait for and share the result.
 
 No configuration is required — caching is automatic.
+
+### Limiting Concurrent Requests
+
+A scrape sends 19 fixed iControl REST requests, plus one per virtual server and
+one per pool. `-max-concurrent-requests` (default `4`) caps how many of them a
+BIG-IP has to serve at the same time, so that a scrape does not slow down its
+management interface. The other requests wait for their turn.
+
+- The limit applies **per target, across scrapes**: two Prometheus servers
+  scraping the same BIG-IP through one exporter share it. Different targets do
+  not affect each other, and separate exporter instances do not share a limit.
+- The login request is not counted.
+- The default stays well below the 10 clients that the BIG-IP management web
+  server (`httpd`) is configured for, which leaves room for administrators and
+  other API clients.
+- `0` removes the limit.
+
+A lower limit makes scrapes longer. As a rough estimate, a scrape takes
+`(19 + virtual servers + pools) × response time / limit`: with 100 virtual
+servers, 100 pools and 100 ms per response, about 5 seconds. Requests still
+waiting when `-scrape-timeout` expires are abandoned and the matching metrics
+are missing, so check `probe_duration_seconds` and raise the limit or the
+timeouts (`-scrape-timeout` and Prometheus' own `scrape_timeout`) if needed.
 
 ## Development
 

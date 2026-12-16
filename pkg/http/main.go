@@ -29,7 +29,7 @@ func NewBigIPClient(ctx context.Context, tgt url.URL, hc *http.Client, aConfig c
 		if tgt.Scheme != "https" {
 			return nil, fmt.Errorf("we are Using token, So please use HTTPS scheme for %q", tgt.String())
 		}
-		c, err := newBigIPTokenClient(ctx, tgt, hc, token)
+		c, err := newBigIPTokenClient(ctx, tgt, hc, token, globalLimiterCache.get(tgt.String(), aConfig.MaxConcurrentRequests))
 		if err != nil {
 			return nil, err
 		}

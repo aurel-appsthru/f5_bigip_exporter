@@ -20,6 +20,7 @@ type F5TokenClient struct {
 	hc    Client
 	ctx   context.Context
 	token utils.TokenDetails
+	limit limiter
 }
 
 func (c *F5TokenClient) newGetRequest(url string) (*http.Request, error) {
@@ -41,6 +42,14 @@ func (c *F5TokenClient) Get(path string, obj any) error {
 	}
 
 	req = req.WithContext(c.ctx)
+
+	// Hold the slot until the body has been read: the BIG-IP is busy with the
+	// request until then.
+	if err := c.limit.acquire(c.ctx); err != nil {
+		return fmt.Errorf("waiting for a free request slot, Host: %v , (path: %q): %w", u.Host, path, err)
+	}
+	defer c.limit.release()
+
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		return err
@@ -63,6 +72,6 @@ func (c *F5TokenClient) String() string {
 	return c.tgt.String()
 }
 
-func newBigIPTokenClient(ctx context.Context, tgt url.URL, hc Client, token utils.TokenDetails) (*F5TokenClient, error) {
-	return &F5TokenClient{tgt, hc, ctx, token}, nil
+func newBigIPTokenClient(ctx context.Context, tgt url.URL, hc Client, token utils.TokenDetails, limit limiter) (*F5TokenClient, error) {
+	return &F5TokenClient{tgt, hc, ctx, token, limit}, nil
 }
