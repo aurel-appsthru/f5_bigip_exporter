@@ -45,6 +45,8 @@ func (c *F5TokenClient) Get(path string, obj any) error {
 	if err != nil {
 		return err
 	}
+	defer func() { _ = resp.Body.Close() }()
+
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("response code was %d, expected 200, Host: %v , (path: %q)", resp.StatusCode, u.Host, path)
 	}

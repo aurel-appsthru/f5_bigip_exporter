@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The iControl REST client now always closes response bodies. Connections of
+  requests answered with a status other than 200 stayed open until the end of
+  the scrape.
+
 ## [1.0.0]
 
 ### Changed — ⚠️ BREAKING: Prometheus metric-naming compliance pass
