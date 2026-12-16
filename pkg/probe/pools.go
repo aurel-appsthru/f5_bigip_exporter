@@ -4,6 +4,7 @@ import (
 	"log"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Haameed/f5_bigip_exporter/pkg/http"
 	"github.com/prometheus/client_golang/prometheus"
@@ -301,6 +302,7 @@ func GetPoolProbe(c http.BigIPHTTP, target string) ([]prometheus.Metric, bool) {
 		return m, false
 	}
 	var wg sync.WaitGroup
+	var failed atomic.Bool
 
 	memberCh := make(chan PoolMemberDetails, len(poolStatsResp.Entries))
 	for _, entry := range poolStatsResp.Entries {
@@ -536,12 +538,12 @@ func GetPoolProbe(c http.BigIPHTTP, target string) ([]prometheus.Metric, bool) {
 			target, poolName, partition,
 		))
 		wg.Add(1)
-		go func(poolName, partition string) {
+		go func(tmName, poolName, partition string) {
 			defer wg.Done()
 			var members PoolMemberResponse
-			poolPath := "/mgmt/tm/ltm/pool/~" + partition + "~" + poolName + "/members"
-			if err := c.Get(poolPath, &members); err != nil {
-				log.Printf("Error getting pool members for pool %s: %v", poolName, err)
+			if err := c.Get(poolMembersPath(tmName), &members); err != nil {
+				log.Printf("Error getting pool members for pool %s: %v", tmName, err)
+				failed.Store(true)
 				return
 			}
 			memberCh <- PoolMemberDetails{
@@ -550,7 +552,7 @@ func GetPoolProbe(c http.BigIPHTTP, target string) ([]prometheus.Metric, bool) {
 				PoolName:           poolName,
 			}
 
-		}(poolName, partition)
+		}(stats.TmName.Description, poolName, partition)
 	}
 	go func() {
 		wg.Wait()
@@ -571,8 +573,18 @@ func GetPoolProbe(c http.BigIPHTTP, target string) ([]prometheus.Metric, bool) {
 		}
 	}
 
-	return m, true
+	return m, !failed.Load()
 
+}
+
+// poolMembersPath returns the path of the members of a pool. It keeps the
+// folders of the pool name: /Common/app.app/pool is ~Common~app.app~pool.
+func poolMembersPath(tmName string) string {
+	name := strings.TrimPrefix(tmName, "/")
+	if !strings.Contains(name, "/") {
+		name = "Common/" + name
+	}
+	return "/mgmt/tm/ltm/pool/~" + strings.ReplaceAll(name, "/", "~") + "/members"
 }
 
 func parsePoolName(tmName string) (poolName, partition string) {
